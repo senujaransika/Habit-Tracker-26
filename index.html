@@ -213,6 +213,21 @@
   nav.tabbar button.active{ color:var(--clay); }
   nav.tabbar .ic{ font-size:18px; }
 
+  /* Stats & extras */
+  .day-summary{display:flex;align-items:center;gap:14px;background:var(--clay);color:#fff;border-radius:18px;padding:14px 18px;margin:0 0 6px}
+  .day-summary .big{font-family:'Fraunces',serif;font-size:34px;font-weight:700}
+  .day-summary .sum-t{font-weight:700;font-size:15px}
+  .day-summary .sum-s{font-size:12px;opacity:.85;margin-top:2px}
+  .stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+  .stat-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 8px;text-align:center}
+  .stat-card b{display:block;font-family:'Fraunces',serif;font-size:22px;color:var(--clay)}
+  .stat-card span{font-size:10.5px;color:var(--ink-soft);font-weight:600}
+  .chart-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:10px}
+  .chart-card h3{margin:0 0 8px;font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:var(--ink-soft)}
+  .heat{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+  .heat-cell{aspect-ratio:1;border-radius:6px;font-size:10px;display:flex;align-items:center;justify-content:center;color:var(--ink)}
+  .streak-row{display:flex;justify-content:space-between;font-size:13px;padding:6px 0;border-bottom:1px solid var(--line)}
+  .streak-row:last-child{border:none}
   /* Progress tab */
   .prog-row{
     background:var(--card);
@@ -587,6 +602,8 @@ async function renderToday(){
         <button class="chev" id="nextDay">›</button>
       </div>
       ${!isToday ? `<button class="today-pill" id="jumpToday">Jump to today</button>` : ''}
+      ${(()=>{ const t=state.habits.daily.length, n=state.habits.daily.filter(h=>dayChecks[h.id]).length, p=t?Math.round(n/t*100):0;
+        return `<div class="day-summary"><div class="big">${p}%</div><div><div class="sum-t">${n} of ${t} done</div><div class="sum-s">${n===t&&t>0?'Perfect day! 🎉':'Keep going'}</div></div></div>`; })()}
       <div class="section-label">Daily habits</div>
       ${rows}
     </main>
@@ -644,6 +661,7 @@ async function renderProgress(){
   const monthObj = await loadMonth(mk);
   const weekObj = await loadWeekly(mk);
 
+  const statsHTML = buildStats(monthObj, weekObj, d);
   let dailyRows = '';
   for(const h of state.habits.daily){
     let doneCount = 0;
@@ -674,6 +692,7 @@ async function renderProgress(){
         <div class="nav-label">${fmtMonthLabel(d)}</div>
         <button class="chev" id="nextMonth">›</button>
       </div>
+      ${statsHTML}
       <div class="section-label">Daily habits</div>
       ${dailyRows || '<div class="empty">No daily habits yet.</div>'}
       <div class="section-label">Weekly habits</div>
@@ -723,6 +742,39 @@ function renderManage(){
       <input type="file" id="importFile" accept="application/json" style="display:none">
     </main>
   `;
+}
+
+function buildStats(monthObj, weekObj, d){
+  const H = state.habits.daily, total = daysInMonth(d), now = new Date(), mk = monthKey(d);
+  const elapsed = monthKey(now)===mk ? now.getDate() : (d < now ? total : 0);
+  const pcts = []; let checks = 0, perfect = 0;
+  for(let i=1;i<=total;i++){
+    const o = monthObj[mk+'-'+pad(i)] || {};
+    const n = H.filter(h=>o[h.id]).length;
+    checks += n; pcts.push(H.length ? n/H.length : 0);
+    if(H.length && n===H.length) perfect++;
+  }
+  const rate = (H.length && elapsed) ? Math.round(checks/(H.length*elapsed)*100) : 0;
+  const bw = 300/total; let bars = '';
+  pcts.forEach((p,i)=>{ const h = Math.max(2,p*80);
+    bars += `<rect x="${(i*bw+1).toFixed(1)}" y="${(90-h).toFixed(1)}" width="${(bw-2).toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${p>0?'var(--clay)':'var(--line)'}"/>`; });
+  const ticks = [1,Math.ceil(total/2),total].map(n=>`<text x="${((n-1)*bw+bw/2).toFixed(1)}" y="102" font-size="8" text-anchor="middle" fill="var(--ink-soft)">${n}</text>`).join('');
+  let heat = '<div></div>'.repeat(new Date(d.getFullYear(), d.getMonth(), 1).getDay());
+  pcts.forEach((p,i)=>{ heat += `<div class="heat-cell" style="background:${p===0?'var(--clay-pale)':'rgba(124,144,112,'+(0.25+0.75*p).toFixed(2)+')'}">${i+1}</div>`; });
+  const streaks = H.map(h=>{ let best=0, run=0;
+    for(let i=1;i<=total;i++){ if((monthObj[mk+'-'+pad(i)]||{})[h.id]){ run++; if(run>best) best=run; } else run=0; }
+    return {name:h.name, best}; }).filter(x=>x.best>0).sort((a,b)=>b.best-a.best).slice(0,5);
+  const streakHTML = streaks.length ? streaks.map(x=>`<div class="streak-row"><span>${escapeHtml(x.name)}</span><b>🔥 ${x.best} day${x.best>1?'s':''}</b></div>`).join('') : '<div class="empty" style="padding:10px">Check off habits to build streaks.</div>';
+  return `
+    <div class="stat-grid">
+      <div class="stat-card"><b>${rate}%</b><span>Completion</span></div>
+      <div class="stat-card"><b>${checks}</b><span>Total checks</span></div>
+      <div class="stat-card"><b>${perfect}</b><span>Perfect days</span></div>
+    </div>
+    <div class="chart-card"><h3>Daily completion</h3>
+      <svg viewBox="0 0 300 106" width="100%">${bars}${ticks}</svg></div>
+    <div class="chart-card"><h3>Month heatmap</h3><div class="heat">${heat}</div></div>
+    <div class="chart-card"><h3>Best streaks this month</h3>${streakHTML}</div>`;
 }
 
 function renderModal(){
