@@ -213,6 +213,19 @@
   nav.tabbar button.active{ color:var(--clay); }
   nav.tabbar .ic{ font-size:18px; }
 
+  /* Quantity + skip */
+  .skip-btn{background:none;border:none;font-size:15px;color:var(--ink-soft);opacity:.45;cursor:pointer;padding:6px}
+  .skip-btn.on{opacity:1;color:var(--clay)}
+  .habit-row.skipped{opacity:.55}
+  .stepper{display:flex;align-items:center;gap:4px;flex-shrink:0}
+  .stepper button{width:30px;height:30px;border-radius:50%;border:1.5px solid var(--clay-light);background:var(--card);color:var(--clay);font-size:17px;font-weight:700;cursor:pointer}
+  .stepper input{width:46px;text-align:center;border:1px solid var(--line);border-radius:8px;padding:6px 2px;font-size:14px;font-weight:700;background:#fff;color:var(--ink)}
+  .manage-row{flex-wrap:wrap}
+  .manage-row .name-input{order:1}.manage-row .goal-wrap{order:2}.manage-row .kind-btn{order:3}.manage-row .del-btn{order:4}.manage-row .count-cfg{order:5;flex-basis:100%}
+  .kind-btn{border:1px solid var(--line);background:var(--clay-pale);color:var(--clay);border-radius:8px;width:28px;height:28px;font-weight:700;cursor:pointer;flex-shrink:0}
+  .count-cfg{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--ink-soft)}
+  .count-cfg input{border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:13px;width:70px;background:#fff;color:var(--ink)}
+  .count-cfg input.unit-input{flex:1;width:auto}
   /* Stats & extras */
   .day-summary{display:flex;align-items:center;gap:14px;background:var(--clay);color:#fff;border-radius:18px;padding:14px 18px;margin:0 0 6px}
   .day-summary .big{font-family:'Fraunces',serif;font-size:34px;font-weight:700}
@@ -403,6 +416,16 @@ let state = {
   modal: null, // {mode:'add'|'edit', type:'daily'|'weekly', habit}
 };
 
+function isDone(h, v){
+  if(v==='s' || !v) return false;
+  if(h.kind==='count') return typeof v==='number' && v >= (h.target||1);
+  return true;
+}
+function credit(h, v){
+  if(v==='s' || !v) return 0;
+  if(h.kind==='count') return Math.min(1, (typeof v==='number'?v:0)/(h.target||1));
+  return 1;
+}
 function uid(){ return 'h_' + Math.random().toString(36).slice(2,10); }
 function pad(n){ return n<10 ? '0'+n : ''+n; }
 function ymd(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
@@ -574,20 +597,28 @@ async function renderToday(){
     rows = `<div class="empty">No daily habits yet. Tap + to add one.</div>`;
   } else {
     for(const h of state.habits.daily){
-      const checked = !!dayChecks[h.id];
-      // month progress for ring
+      const v = dayChecks[h.id];
+      const skipped = v==='s';
+      const checked = isDone(h,v);
+      const qty = (typeof v==='number') ? v : 0;
       let doneCount = 0;
-      for(const day in monthObj){ if(monthObj[day][h.id]) doneCount++; }
+      for(const day in monthObj){ if(isDone(h, monthObj[day][h.id])) doneCount++; }
       const pct = h.goal>0 ? doneCount/h.goal : 0;
+      const isCount = h.kind==='count';
+      const meta = skipped ? 'Skipped today' : (isCount ? `${qty}/${h.target||1}${h.unit?' '+escapeHtml(h.unit):''} today · ${doneCount}/${h.goal} days` : `${doneCount}/${h.goal} this month`);
+      const control = isCount
+        ? `<div class="stepper"><button data-step="-1" data-id="${h.id}">−</button><input type="number" inputmode="decimal" min="0" value="${qty||''}" placeholder="0" data-qty="${h.id}"><button data-step="1" data-id="${h.id}">+</button></div>`
+        : `<button class="check-btn ${checked?'on':''}" data-toggle="${h.id}">✓</button>`;
       rows += `
-        <div class="habit-row ${checked?'checked':''}" data-habit="${h.id}">
+        <div class="habit-row ${checked?'checked':''} ${skipped?'skipped':''}" data-habit="${h.id}">
           ${ringSVG(pct, checked)}
           <div class="habit-info">
             <div class="name">${escapeHtml(h.name)}</div>
-            <div class="meta">${doneCount}/${h.goal} this month</div>
+            <div class="meta">${meta}</div>
           </div>
           <button class="edit-btn" data-edit="${h.id}" data-type="daily">✎</button>
-          <button class="check-btn ${checked?'on':''}" data-toggle="${h.id}">✓</button>
+          <button class="skip-btn ${skipped?'on':''}" data-skip="${h.id}" title="Skip today">⏭</button>
+          ${control}
         </div>`;
     }
   }
@@ -602,7 +633,7 @@ async function renderToday(){
         <button class="chev" id="nextDay">›</button>
       </div>
       ${!isToday ? `<button class="today-pill" id="jumpToday">Jump to today</button>` : ''}
-      ${(()=>{ const t=state.habits.daily.length, n=state.habits.daily.filter(h=>dayChecks[h.id]).length, p=t?Math.round(n/t*100):0;
+      ${(()=>{ const t=state.habits.daily.filter(h=>dayChecks[h.id]!=='s').length, n=state.habits.daily.filter(h=>isDone(h,dayChecks[h.id])).length, p=t?Math.round(n/t*100):0;
         return `<div class="day-summary"><div class="big">${p}%</div><div><div class="sum-t">${n} of ${t} done</div><div class="sum-s">${n===t&&t>0?'Perfect day! 🎉':'Keep going'}</div></div></div>`; })()}
       <div class="section-label">Daily habits</div>
       ${rows}
@@ -665,7 +696,7 @@ async function renderProgress(){
   let dailyRows = '';
   for(const h of state.habits.daily){
     let doneCount = 0;
-    for(const day in monthObj){ if(monthObj[day][h.id]) doneCount++; }
+    for(const day in monthObj){ if(isDone(h, monthObj[day][h.id])) doneCount++; }
     const pct = h.goal>0 ? Math.min(1, doneCount/h.goal) : 0;
     dailyRows += `
       <div class="prog-row">
@@ -704,6 +735,8 @@ async function renderProgress(){
 function renderManage(){
   const dailyRows = state.habits.daily.map(h => `
     <div class="manage-row" data-id="${h.id}" data-type="daily">
+      <button class="kind-btn" data-kind title="Switch between check and quantity">${h.kind==='count'?'#':'✓'}</button>
+      ${h.kind==='count' ? `<div class="count-cfg">Daily target <input type="number" step="any" min="0" data-field="target" value="${h.target||1}"><input class="unit-input" data-field="unit" placeholder="unit (glasses, pages…)" value="${escapeHtml(h.unit||'')}"></div>` : ''}
       <input class="name-input" data-field="name" value="${escapeHtml(h.name)}" placeholder="Habit name">
       <div class="goal-wrap">
         <input class="goal-input" type="number" min="1" data-field="goal" value="${h.goal}">
@@ -747,14 +780,17 @@ function renderManage(){
 function buildStats(monthObj, weekObj, d){
   const H = state.habits.daily, total = daysInMonth(d), now = new Date(), mk = monthKey(d);
   const elapsed = monthKey(now)===mk ? now.getDate() : (d < now ? total : 0);
-  const pcts = []; let checks = 0, perfect = 0;
+  const pcts = []; let checks = 0, perfect = 0, possible = 0, earned = 0;
   for(let i=1;i<=total;i++){
     const o = monthObj[mk+'-'+pad(i)] || {};
-    const n = H.filter(h=>o[h.id]).length;
-    checks += n; pcts.push(H.length ? n/H.length : 0);
-    if(H.length && n===H.length) perfect++;
+    const active = H.filter(h=>o[h.id]!=='s');
+    const n = active.filter(h=>isDone(h,o[h.id])).length;
+    const cr = active.reduce((a,h)=>a+credit(h,o[h.id]),0);
+    checks += n; pcts.push(active.length ? cr/active.length : 0);
+    if(active.length && n===active.length) perfect++;
+    if(i<=elapsed){ possible += active.length; earned += cr; }
   }
-  const rate = (H.length && elapsed) ? Math.round(checks/(H.length*elapsed)*100) : 0;
+  const rate = possible ? Math.round(earned/possible*100) : 0;
   const bw = 300/total; let bars = '';
   pcts.forEach((p,i)=>{ const h = Math.max(2,p*80);
     bars += `<rect x="${(i*bw+1).toFixed(1)}" y="${(90-h).toFixed(1)}" width="${(bw-2).toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${p>0?'var(--clay)':'var(--line)'}"/>`; });
@@ -762,8 +798,21 @@ function buildStats(monthObj, weekObj, d){
   let heat = '<div></div>'.repeat(new Date(d.getFullYear(), d.getMonth(), 1).getDay());
   pcts.forEach((p,i)=>{ heat += `<div class="heat-cell" style="background:${p===0?'var(--clay-pale)':'rgba(124,144,112,'+(0.25+0.75*p).toFixed(2)+')'}">${i+1}</div>`; });
   const streaks = H.map(h=>{ let best=0, run=0;
-    for(let i=1;i<=total;i++){ if((monthObj[mk+'-'+pad(i)]||{})[h.id]){ run++; if(run>best) best=run; } else run=0; }
+    for(let i=1;i<=total;i++){ const v=(monthObj[mk+'-'+pad(i)]||{})[h.id]; if(isDone(h,v)){ run++; if(run>best) best=run; } else if(v!=='s') run=0; }
     return {name:h.name, best}; }).filter(x=>x.best>0).sort((a,b)=>b.best-a.best).slice(0,5);
+  const qtyHTML = H.filter(h=>h.kind==='count').map(h=>{
+    const t = h.target||1; const vals = []; let sum = 0, cnt = 0, max = t;
+    for(let i=1;i<=total;i++){ const v=(monthObj[mk+'-'+pad(i)]||{})[h.id]; const n=typeof v==='number'?v:0; vals.push(v==='s'?-1:n); if(n>0){ sum+=n; cnt++; } if(n>max) max=n; }
+    const sc = 70/max; let b='';
+    vals.forEach((n,i)=>{
+      if(n<0){ b+=`<text x="${(i*bw+bw/2).toFixed(1)}" y="88" font-size="7" text-anchor="middle" fill="var(--ink-soft)">–</text>`; return; }
+      const hh=Math.max(n>0?2:0, n*sc);
+      b+=`<rect x="${(i*bw+1).toFixed(1)}" y="${(90-hh).toFixed(1)}" width="${(bw-2).toFixed(1)}" height="${hh.toFixed(1)}" rx="2" fill="${n>=t?'var(--sage)':'var(--clay)'}"/>`; });
+    const ty = 90 - t*sc; const unit = h.unit ? ' '+escapeHtml(h.unit) : '';
+    return `<div class="chart-card"><h3>${escapeHtml(h.name)} · target ${t}${unit}</h3>
+      <svg viewBox="0 0 300 106" width="100%">${b}<line x1="0" x2="300" y1="${ty.toFixed(1)}" y2="${ty.toFixed(1)}" stroke="var(--ink-soft)" stroke-dasharray="4 3" stroke-width="1"/>${ticks}</svg>
+      <div style="font-size:11.5px;color:var(--ink-soft)">Total ${Math.round(sum*10)/10}${unit} · avg ${cnt?Math.round(sum/cnt*10)/10:0} per logged day · green = target reached</div></div>`;
+  }).join('');
   const streakHTML = streaks.length ? streaks.map(x=>`<div class="streak-row"><span>${escapeHtml(x.name)}</span><b>🔥 ${x.best} day${x.best>1?'s':''}</b></div>`).join('') : '<div class="empty" style="padding:10px">Check off habits to build streaks.</div>';
   return `
     <div class="stat-grid">
@@ -773,6 +822,7 @@ function buildStats(monthObj, weekObj, d){
     </div>
     <div class="chart-card"><h3>Daily completion</h3>
       <svg viewBox="0 0 300 106" width="100%">${bars}${ticks}</svg></div>
+    ${qtyHTML}
     <div class="chart-card"><h3>Month heatmap</h3><div class="heat">${heat}</div></div>
     <div class="chart-card"><h3>Best streaks this month</h3>${streakHTML}</div>`;
 }
@@ -871,7 +921,7 @@ function bindEvents(){
         const dk = ymd(state.cursorDate);
         const monthObj = state.monthCache[mk] || {};
         if(!monthObj[dk]) monthObj[dk] = {};
-        monthObj[dk][id] = !monthObj[dk][id];
+        monthObj[dk][id] = (monthObj[dk][id]===true) ? false : true;
         if(!monthObj[dk][id]) delete monthObj[dk][id];
         state.monthCache[mk] = monthObj;
         await saveMonth(mk);
@@ -900,6 +950,33 @@ function bindEvents(){
     };
   });
 
+  const setDay = async (id, val)=>{
+    const mk = monthKey(state.cursorDate), dk = ymd(state.cursorDate);
+    const monthObj = state.monthCache[mk] || {};
+    if(!monthObj[dk]) monthObj[dk] = {};
+    if(!val) delete monthObj[dk][id]; else monthObj[dk][id] = val;
+    state.monthCache[mk] = monthObj;
+    await saveMonth(mk);
+    render();
+  };
+  const curVal = (id)=> ((state.monthCache[monthKey(state.cursorDate)]||{})[ymd(state.cursorDate)]||{})[id];
+  app.querySelectorAll('[data-skip]').forEach(b=>{
+    b.onclick = ()=> setDay(b.dataset.skip, curVal(b.dataset.skip)==='s' ? null : 's');
+  });
+  app.querySelectorAll('[data-step]').forEach(b=>{
+    b.onclick = ()=>{ const c=curVal(b.dataset.id); const n=typeof c==='number'?c:0; setDay(b.dataset.id, Math.max(0, Math.round((n+Number(b.dataset.step))*100)/100)); };
+  });
+  app.querySelectorAll('[data-qty]').forEach(inp=>{
+    inp.onchange = ()=>{ const n=parseFloat(inp.value); setDay(inp.dataset.qty, (isNaN(n)||n<=0) ? null : n); };
+  });
+  app.querySelectorAll('[data-kind]').forEach(b=>{
+    b.onclick = async ()=>{
+      const row=b.closest('.manage-row'); const h=state.habits[row.dataset.type].find(x=>x.id===row.dataset.id); if(!h) return;
+      if(h.kind==='count'){ h.kind='check'; } else { h.kind='count'; if(!h.target) h.target=8; }
+      await saveHabits(); render();
+    };
+  });
+
   // manage screen: inline edit
   app.querySelectorAll('.manage-row input[data-field]').forEach(inp=>{
     const commit = async ()=>{
@@ -914,7 +991,7 @@ function bindEvents(){
         h.name = v || h.name;
       } else {
         const v = parseInt(inp.value);
-        h.goal = (isNaN(v) || v < 1) ? h.goal : v;
+        const f = inp.dataset.field; if(f==='target'){ const t=parseFloat(inp.value); if(!isNaN(t) && t>0) h.target=t; } else if(f==='unit'){ h.unit=inp.value.trim(); } else { h.goal = (isNaN(v) || v < 1) ? h.goal : v; }
       }
       await saveHabits();
     };
