@@ -572,7 +572,7 @@ async function render(){
       <p>Small steps, tracked daily.</p>
     </header>
     ${body}
-    ${state.tab === 'manage' ? '' : '<button class="add-fab" id="fab">+</button>'}
+    
     <nav class="tabbar">
       <button data-tab="today" class="${state.tab==='today'?'active':''}"><span class="ic">☀</span>Today</button>
       <button data-tab="weekly" class="${state.tab==='weekly'?'active':''}"><span class="ic">🗓</span>Weekly</button>
@@ -616,8 +616,8 @@ async function renderToday(){
             <div class="name">${escapeHtml(h.name)}</div>
             <div class="meta">${meta}</div>
           </div>
-          <button class="edit-btn" data-edit="${h.id}" data-type="daily">✎</button>
-          <button class="skip-btn ${skipped?'on':''}" data-skip="${h.id}" title="Skip today">⏭</button>
+          
+          
           ${control}
         </div>`;
     }
@@ -667,7 +667,7 @@ async function renderWeekly(){
             <div class="name">${escapeHtml(h.name)}</div>
             <div class="meta">${doneCount}/${h.goal} this month</div>
           </div>
-          <button class="edit-btn" data-edit="${h.id}" data-type="weekly">✎</button>
+          
           <button class="check-btn ${checked?'on':''}" data-toggle="${h.id}">✓</button>
         </div>`;
     }
