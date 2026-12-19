@@ -858,10 +858,11 @@ function renderDetail(){
   const list = [];
   for(let t=new Date(start); t<=today; t=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1)) list.push({d:t, v:val(t)});
   const isC = h.kind==='count', unit = h.unit ? ' '+escapeHtml(h.unit) : '';
+  const R = state.range || 30;
   const done = list.filter(x=>isDone(h,x.v));
   const act = list.filter(x=>x.v!=='s');
   const rate = a => a.length ? Math.round(a.reduce((s,x)=>s+credit(h,x.v),0)/a.length*100) : 0;
-  const score = rate(act.filter(x=>(today-x.d)/864e5 < 30));
+  const score = rate(act.filter(x=>(today-x.d)/864e5 < R));
   const mScore = rate(act.filter(x=>x.d.getMonth()===today.getMonth() && x.d.getFullYear()===today.getFullYear()));
   const sumVal = Math.round(list.reduce((a,x)=>a+(typeof x.v==='number'?x.v:0),0)*10)/10;
   let cur = 0;
@@ -869,7 +870,7 @@ function renderDetail(){
     if(isDone(h,x.v)) cur++; else if(x.v==='s') continue; else if(i===list.length-1 && !x.v) continue; else break; }
   // score line: rolling 7-day completion over last 30 days
   const pts = [];
-  for(let i=Math.max(0,list.length-30); i<list.length; i++){
+  for(let i=Math.max(0,list.length-R); i<list.length; i++){
     const w = list.slice(Math.max(0,i-6), i+1).filter(x=>x.v!=='s');
     pts.push(w.length ? w.reduce((a,x)=>a+credit(h,x.v),0)/w.length : 0);
   }
@@ -903,6 +904,39 @@ function renderDetail(){
   const top = st.sort((a,b)=>b.n-a.n).slice(0,3), sm = top.length ? top[0].n : 1;
   const fd = d => d.toLocaleDateString(undefined,{day:'numeric',month:'short'});
   const streakHTML = top.length ? top.map(t=>`<div class="sline"><span style="width:92px">${fd(t.a)}${t.n>1?' – '+fd(t.b):''}</span><div class="sbar" style="width:${Math.max(12,t.n/sm*100)}%">${t.n}</div></div>`).join('') : '<div class="empty" style="padding:10px">No streaks yet.</div>';
+  // measurable: input vs target + improvement check
+  let qtyChart = '';
+  if(isC){
+    const T = h.target||1, L = list.slice(-R);
+    const num = x => typeof x.v==='number' ? x.v : 0;
+    const vv = L.map(num), mxv = Math.max(T, ...vv)*1.1, sc = 70/mxv, bw3 = 300/Math.max(L.length,1);
+    const avg = a => { const f=a.filter(x=>x.v!=='s'); return f.length ? f.reduce((q,x)=>q+num(x),0)/f.length : 0; };
+    const fmt = n => Math.round(n*10)/10;
+    const cmp = (a,b,ok) => {
+      if(!ok) return ['–','var(--ink-soft)','Not enough data yet'];
+      if(b===0) return a>0 ? ['▲','var(--sage)','Improved'] : ['■','var(--ink-soft)','No change'];
+      const p = Math.round((a-b)/b*100);
+      return p>2 ? ['▲','var(--sage)','Improved +'+p+'%'] : p<-2 ? ['▼','var(--clay)','Declined '+p+'%'] : ['■','var(--ink-soft)','No change'];
+    };
+    const lR=avg(list.slice(-R)), pR=avg(list.slice(-2*R,-R));
+    const cR = cmp(lR,pR,list.length>=2*R);
+    let bars = '';
+    L.forEach((x,i)=>{ const n=vv[i], hh=Math.max(n>0?2:0,n*sc);
+      bars += `<rect x="${(i*bw3+1).toFixed(1)}" y="${(90-hh).toFixed(1)}" width="${(bw3-2).toFixed(1)}" height="${hh.toFixed(1)}" rx="2" fill="${x.v==='s'?'var(--line)':n>=T?'var(--sage)':'var(--clay-light)'}"/>`; });
+    const ma = L.map((x,i)=>{ const idx=list.length-L.length+i; const w=list.slice(Math.max(0,idx-6),idx+1).filter(y=>y.v!=='s'); return w.length ? w.reduce((q,y)=>q+num(y),0)/w.length : 0; });
+    const line = ma.map((m,i)=>`${(i*bw3+bw3/2).toFixed(1)},${(90-m*sc).toFixed(1)}`).join(' ');
+    const ty = (90-T*sc).toFixed(1);
+    const fl = L.length ? fd(L[0].d) : '', ll = L.length ? fd(L[L.length-1].d) : '';
+    qtyChart = `
+      <div class="chart-card"><h3>Input vs target · last ${R} days</h3>
+        <svg viewBox="0 0 300 104" width="100%">${bars}
+          <line x1="0" x2="300" y1="${ty}" y2="${ty}" stroke="var(--ink-soft)" stroke-dasharray="4 3"/>
+          ${L.length>1 ? `<polyline points="${line}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+          <text x="0" y="101" font-size="7" fill="var(--ink-soft)">${fl}</text><text x="300" y="101" font-size="7" text-anchor="end" fill="var(--ink-soft)">${ll}</text></svg>
+        <div style="font-size:11px;color:var(--ink-soft)">Bars = daily input (green = target ${T}${unit} reached) · dashed = target · dark line = 7-day average</div></div>
+      <div class="chart-card"><h3>Did you improve?</h3>
+        <div class="stat-card"><b style="color:${cR[1]}">${cR[0]}</b><span>${cR[2]}</span><div style="font-size:11px;color:var(--ink-soft);margin-top:4px">Last ${R} days: ${fmt(lR)}${unit}/day<br>Previous ${R} days: ${fmt(pR)}${unit}/day</div></div></div>`;
+  }
   // weekday frequency
   const wd = [0,0,0,0,0,0,0]; done.forEach(x=>wd[x.d.getDay()]++);
   const wm = Math.max(1,...wd);
@@ -915,10 +949,11 @@ function renderDetail(){
         <div class="nav-label">${escapeHtml(h.name)}<small>${isC ? 'Target '+(h.target||1)+unit+' per day' : 'Yes / No habit'}</small></div>
         <div style="width:36px"></div>
       </div>
+      <div class="seg">${[7,14,30,90].map(n=>`<button data-range="${n}" class="${R===n?'on':''}">${n} days</button>`).join('')}</div>
       <div class="chart-card"><h3>Overview</h3>
         <div class="ov">${ringSVG(score/100,false)}
           <div class="stat-grid">
-            <div class="stat-card"><b>${score}%</b><span>Score (30 days)</span></div>
+            <div class="stat-card"><b>${score}%</b><span>Score (${R} days)</span></div>
             <div class="stat-card"><b>${mScore}%</b><span>This month</span></div>
             <div class="stat-card"><b>${done.length}</b><span>Days done</span></div>
             <div class="stat-card"><b>${cur}</b><span>Current streak</span></div>
@@ -926,7 +961,8 @@ function renderDetail(){
         </div>
         ${isC ? `<div style="font-size:12px;color:var(--ink-soft);margin-top:8px">Total logged: <b>${sumVal}${unit}</b></div>` : ''}
       </div>
-      <div class="chart-card"><h3>Score · last 30 days</h3>
+      ${qtyChart}
+      <div class="chart-card"><h3>Score · last ${R} days</h3>
         <svg viewBox="0 0 300 90" width="100%">${grid}${n>1?`<polyline points="${poly}" fill="none" stroke="var(--clay)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`:''}
         <text x="0" y="5" font-size="7" fill="var(--ink-soft)">100%</text></svg></div>
       <div class="chart-card"><h3>History · ${isC?'total'+unit:'days done'}</h3>
@@ -1098,6 +1134,7 @@ function bindEvents(){
   const backBtn = document.getElementById('backBtn');
   if(backBtn) backBtn.onclick = ()=>{ state.detail=null; render(); };
   app.querySelectorAll('[data-hist]').forEach(b=>{ b.onclick = ()=>{ state.histMode=b.dataset.hist; render(); }; });
+  app.querySelectorAll('[data-range]').forEach(b=>{ b.onclick = ()=>{ state.range=Number(b.dataset.range); render(); }; });
 
   // manage screen: inline edit
   app.querySelectorAll('.manage-row input[data-field]').forEach(inp=>{
